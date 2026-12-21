@@ -1,0 +1,10 @@
+boto3==1.35.53
+fastapi==0.115.7
+joblib==1.4.2
+numpy==1.26.4
+pandas==2.2.3
+pydantic==2.9.2
+scikit-learn==1.6.1
+scipy==1.15.1
+torch==2.6.0
+uvicorn[standard]==0.30.6

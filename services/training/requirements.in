@@ -1,0 +1,11 @@
+boto3==1.35.53
+joblib==1.4.2
+lifelines==0.30.0
+numpy==1.26.4
+pandas==2.2.3
+pycox==0.3.0
+pytorch-frame==0.3.0
+scikit-learn==1.6.1
+scikit-survival==0.26.0
+scipy==1.15.1
+torch==2.6.0

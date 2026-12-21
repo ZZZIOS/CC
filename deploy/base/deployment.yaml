@@ -1,0 +1,76 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: survnas-runtime
+data:
+  STORAGE_BACKEND: cloud
+  JOB_NAMESPACE: survival-nas
+  JOB_IMAGE: survival-nas-training:dev
+  INFERENCE_URL: http://survival-inference:8000
+  JOB_SERVICE_ACCOUNT: survival-api
+  JOB_S3_SECRET: survnas-storage
+  RUN_RECONCILE_SECONDS: "1.0"
+  DB_POOL_MAX_SIZE: "10"
+  DB_POOL_TIMEOUT: "10"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: survival-api
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: survival-api}
+  template:
+    metadata:
+      labels: {app: survival-api}
+    spec:
+      serviceAccountName: survival-api
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: api
+          image: survival-nas-platform:dev
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          envFrom:
+            - configMapRef: {name: survnas-runtime}
+            - secretRef: {name: survnas-storage}
+            - secretRef: {name: survnas-api}
+          ports:
+            - {name: http, containerPort: 8000}
+          resources:
+            requests: {cpu: 200m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 768Mi}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            failureThreshold: 30
+            periodSeconds: 2
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            initialDelaySeconds: 2
+            periodSeconds: 3
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: survival-api
+spec:
+  type: ClusterIP
+  selector: {app: survival-api}
+  ports:
+    - {name: http, port: 8000, targetPort: http}

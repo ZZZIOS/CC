@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: survival-reconciler
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: survival-reconciler}
+  template:
+    metadata:
+      labels: {app: survival-reconciler}
+    spec:
+      serviceAccountName: survival-api
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: reconciler
+          image: survival-nas-platform:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "survnas_api.reconciler"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          envFrom:
+            - configMapRef: {name: survnas-runtime}
+            - secretRef: {name: survnas-storage}
+            - secretRef: {name: survnas-api}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 250m, memory: 256Mi}

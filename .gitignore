@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+runs/
+*.kubeconfig
+tests/
+data/
+*.egg-info/
+DEMO_MVP_20x_segment.mp4
+DEMO_MVP_20x_segment copy.mp4
