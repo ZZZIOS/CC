@@ -1,6 +1,10 @@
 # pTNAS Survival Lean
 
-Учебный/инженерный сервис AutoML для анализа выживаемости на цензурированных табличных данных: загрузка CSV, запуск обучения нейросетевой архитектуры в Kubernetes Job, хранение результатов в PostgreSQL и S3, инференс через отдельный сервис.
+Репозиторий содержит сервис AutoML для анализа выживаемости на цензурированных табличных данных: загрузка CSV, запуск обучения нейросетевой архитектуры в Kubernetes Job, хранение результатов в PostgreSQL и S3, инференс через отдельный сервис.
+
+## Постановка задачи
+
+Требуется спроектировать и реализовать облачный сервис AutoML для анализа выживаемости на цензурированных табличных данных в K8S.
 
 ## Состав проекта
 
@@ -35,31 +39,7 @@ kubectl -n survival-nas port-forward svc/survival-api 8080:8000
 python3 scripts/live_pods.py
 ```
 
-Дашборд: <http://127.0.0.1:8090> (показывает узлы, Pod’ы, Job’ы, статусы run’ов и holdout-метрики; Swagger доступен по <http://127.0.0.1:8080/docs>).
-
-Демонстрация запуска обучения:
-
-```bash
-python3 scripts/sample_dataset.py /tmp/sample.csv
-
-DATASET_ID=$(curl -s -F file=@/tmp/sample.csv http://127.0.0.1:8080/v1/datasets \
-  | python3 -c "import sys,json; print(json.load(sys.stdin)['dataset_id'])")
-
-RUN_ID=$(curl -s -X POST http://127.0.0.1:8080/v1/runs \
-  -H 'Content-Type: application/json' \
-  -d "{\"dataset_id\":\"$DATASET_ID\",\"population\":8,\"top_k\":3,\"epochs\":15}" \
-  | python3 -c "import sys,json; print(json.load(sys.stdin)['run_id'])")
-
-curl -fsS "http://127.0.0.1:8080/v1/runs/$RUN_ID"
-```
-
-Созданный training Pod появится в дашборде; после перехода run в `succeeded` инференс выполняется через API:
-
-```bash
-curl -fsS -X POST http://127.0.0.1:8080/predict \
-  -H 'Content-Type: application/json' \
-  -d "{\"model_id\":\"$RUN_ID\",\"records\":[{\"age\":50,\"nodes\":2,\"grade\":\"low\",\"score\":0.1}]}"
-```
+Дашборд: [http://127.0.0.1:8090](http://127.0.0.1:8090) (показывает узлы, Pod’ы, Job’ы, статусы run’ов и holdout-метрики; Swagger доступен по [http://127.0.0.1:8080/docs](http://127.0.0.1:8080/docs)).
 
 Удаление кластера:
 
@@ -76,3 +56,11 @@ bash scripts/kind_down.sh
 - **`survival-reconciler`** (Deployment, 1 реплика) — опрашивает статусы Job’ов, обновляет состояние run’ов в PostgreSQL и проверяет маркер завершения `_SUCCESS` в S3.
 - **Training Jobs** — один Job с одним training Pod на run: скачивает датасет из S3, проверяет SHA-256, обучает модель в `survival-nas-training` и загружает артефакты в S3.
 - **PostgreSQL** — метаданные датасетов и run’ов; **S3 / S3Proxy** — датасеты, модели и артефакты; **Kubernetes API** — управление жизненным циклом training Job’ов; **metrics-server** — метрики для HPA в kind.
+
+## Заключение
+
+В результате реализована облачная микросервисная архитектура из трёх self-contained сервисов — `api`, `inference`, `training` — с раздельными образами и зависимостями. Control plane API не содержит ML-библиотек, inference вынесен в отдельный stateless-сервис, а обучение изолировано в Kubernetes Job/Pod. Метаданные и артефакты вынесены во внешние хранилища (PostgreSQL и S3), поэтому реплики API взаимозаменяемы, а состояние сохраняется при рестартах и отказе отдельных подов.
+
+Связность обеспечивается через Kubernetes API и S3: API создаёт Job на run, training Pod скачивает датасет с проверкой SHA-256 и загружает модель и метрики обратно в S3, отдельный reconciler синхронизирует статусы и корректно обрабатывает TTL-удаление и частично загруженные артефакты, а `/predict` проксируется в масштабируемый inference-сервис. Проверен сквозной сценарий: загрузка CSV → создание run → обучение в Job → артефакты в S3 → обновление статуса → инференс.
+
+Дальнейшее развитие связано с production-hardening архитектуры: аутентификация и TLS/Ingress, HA PostgreSQL, управляемый S3/MinIO, NetworkPolicy, алертинг и более тонкое управление ресурсами training Pod’ов.
